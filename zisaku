@@ -1,0 +1,143 @@
+-- Blox Fruits トグルGUIスクリプト (ESP線 / Auto NPC Kill / Infinite HP / No Cooldown) Xeno OK 2026
+-- 全機能トグル独立制御！ Kavo UIで見やすい
+
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/xHeptc/Kavo-UI-Library/main/source.lua"))()
+local Window = Library.CreateLib("Blox Fruits トグルチート", "DarkTheme")
+local Tab = Window:NewTab("メイン機能")
+local Section = Tab:NewSection("トグルオンオフ (各々独立)")
+
+-- 設定変数
+getgenv().ESPEnabled = false
+getgenv().AutoNPCKillEnabled = false
+getgenv().InfiniteHPEnabled = false
+getgenv().NoCooldownEnabled = false
+
+-- ESP線 (Drawing API: プレイヤー&NPCに赤線)
+local ESPConnections = {}
+local function CreateESP(target)
+    if ESPConnections[target] then return end
+    local Line = Drawing.new("Line")
+    Line.Thickness = 2
+    Line.Color = Color3.fromRGB(255, 0, 0)
+    Line.Transparency = 1
+    ESPConnections[target] = Line
+end
+
+local function UpdateESP()
+    for target, line in pairs(ESPConnections) do
+        if target and target.Parent and target:FindFirstChild("HumanoidRootPart") then
+            local charPos = target.HumanoidRootPart.Position
+            local screenPos, onScreen = workspace.CurrentCamera:WorldToViewportPoint(charPos)
+            if onScreen then
+                line.From = Vector2.new(screenPos.X, screenPos.Y)
+                line.To = Vector2.new(screenPos.X, screenPos.Y + 50)  -- 下に線
+                line.Visible = true
+            else
+                line.Visible = false
+            end
+        else
+            line:Remove()
+            ESPConnections[target] = nil
+        end
+    end
+end
+
+-- 全対象ESP追加 (プレイヤー + NPC)
+local function AddAllESP()
+    for _, obj in pairs(workspace:GetChildren()) do
+        if obj:FindFirstChild("Humanoid") and obj:FindFirstChild("HumanoidRootPart") and obj ~= game.Players.LocalPlayer.Character then
+            CreateESP(obj)
+        end
+    end
+end
+
+-- Auto NPC Kill (レベル近いNPC自動攻撃: 名前からLvパース)
+local function GetMyLevel()
+    return game.Players.LocalPlayer.Data.Level.Value
+end
+
+local function IsCloseLevelNPC(npc)
+    local name = npc.Name
+    local levelMatch = string.match(name, "%[Lv%. (%d+)%]")
+    if levelMatch then
+        local npcLv = tonumber(levelMatch)
+        local myLv = GetMyLevel()
+        return math.abs(npcLv - myLv) <= 50  -- ±50Lv以内
+    end
+    return false
+end
+
+local AutoKillConnection
+local function ToggleAutoNPCKill()
+    if getgenv().AutoNPCKillEnabled then
+        AutoKillConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            local char = game.Players.LocalPlayer.Character
+            if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+            for _, npc in pairs(workspace:GetChildren()) do
+                if npc:FindFirstChild("Humanoid") and npc.Humanoid.Health > 0 and IsCloseLevelNPC(npc) then
+                    local dist = (char.HumanoidRootPart.Position - npc.HumanoidRootPart.Position).Magnitude
+                    if dist < 50 then  -- 範囲内
+                        game.ReplicatedStorage.Remotes.CommF_:InvokeServer("1", "1")  -- 基本攻撃リモート (調整可)
+                    end
+                end
+            end
+        end)
+    else
+        if AutoKillConnection then AutoKillConnection:Disconnect() end
+    end
+end
+
+-- Infinite HP
+local InfHPConnection
+local function ToggleInfiniteHP()
+    local char = game.Players.LocalPlayer.Character
+    if getgenv().InfiniteHPEnabled and char then
+        InfHPConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            if char:FindFirstChild("Humanoid") then
+                char.Humanoid.Health = char.Humanoid.MaxHealth
+            end
+        end)
+    else
+        if InfHPConnection then InfHPConnection:Disconnect() end
+    end
+end
+
+-- No Cooldown (ツールCooldown = 0)
+local NoCDConnection
+local function ToggleNoCooldown()
+    if getgenv().NoCooldownEnabled then
+        NoCDConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            local char = game.Players.LocalPlayer.Character
+            if char then
+                for _, tool in pairs(char:GetChildren()) do
+                    if tool:IsA("Tool") and tool:FindFirstChild("Cooldown") then
+                        tool.Cooldown.Value = 0
+                    end
+                end
+            end
+        end)
+    else
+        if NoCDConnection then NoCDConnection:Disconnect() end
+    end
+end
+
+-- GUIトグル
+Section:NewToggle("ESP線 ON/OFF", "敵/NPCに赤線表示", function(state)
+    getgenv().ESPEnabled = state
+    if state then
+        AddAllESP()
+        spawn(function() while getgenv().ESPEnabled do UpdateESP() wait() end end)
+    else
+        for _, line in pairs(ESPConnections) do line:Remove() end
+        ESPConnections = {}
+    end
+    print("ESP: " .. (state and "ON" or "OFF"))
+end)
+
+Section:NewToggle("Auto NPC Kill ON/OFF", "レベル近いNPC自動倒す (±50Lv)", function(state)
+    getgenv().AutoNPCKillEnabled = state
+    ToggleAutoNPCKill()
+    print("Auto NPC: " .. (state and "ON" or "OFF"))
+end)
+
+Section:NewToggle("Infinite HP ON/OFF", "自分のHP無限", function(sta
